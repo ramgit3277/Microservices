@@ -1,0 +1,131 @@
+Distributed Tracing
+===================
+*)In a monolithic application, tracing a request is simple because everything happens inside one process.
+*)In microservices, a single user request (e.g., "place an order") may pass through 5-10+ microservices 
+	(e.g., API Gateway → Order Service → Payment Service → Inventory Service → Notification Service).
+*)If something goes wrong (like slow response or failure), it’s hard to debug which service caused the issue.
+*)Distributed Tracing helps track the full lifecycle of a request across multiple microservices.
+
+Benefits:
+==========
+*)Performance Monitoring – Find slow services/bottlenecks.
+*)Debugging Failures – Identify where requests fail in the chain.
+*)Dependency Visualization – See how services interact.
+*)SLAs & Monitoring – Measure latency, throughput, and error rate.
+
+Components
+===========
+*)Trace ID 
+-----------
+ A unique identifier assigned to each request as it enters the system. A trace represents the complete journey of a single request across services.
+
+*)Spans
+--------
+ A span represents a single unit of work (like an API call, DB query, or Kafka message processing). Each Span has Span ID (unique for that operation), Parent Span ID (to know which request triggered it).
+
+*)Trace Context Propagation
+---------------------------
+The Trace ID is passed along HTTP headers (e.g., traceparent). This ensures every microservice handling the request knows they are part of the same trace.
+
+
+
+Flow	[Client => API Gateway => User-Service => Contract-Service => Invoice-Service]
+=====
+Step 1: Request enters API Gateway
+----------------------------------
+=>User Sends Request	Ex:- GET http://gateway/api/user/contracts
+=>OpenTelemetry generates:
+	Trace ID: abc12345efgh6789ijkl
+	Span ID: span000
+=>Adds trace headers to outgoing request:	traceparent: 00-abc12345efgh6789ijkl-span000-01
+
+Ex:- [API-Gateway] [traceId=abc12345efgh6789ijkl, spanId=span000] Forwarding request to User-Service
+
+Step 2: User-Service receives the request
+-----------------------------------------
+=>Detects traceparent header → reuses Trace ID, creates new Span ID span001 (Parent = span000)
+=>Calls Contract-Service: OpenTelemetry propagates trace headers automatically:
+	traceparent: 00-abc12345efgh6789ijkl-span001-01
+
+Ex:- [User-Service] [traceId=abc12345efgh6789ijkl, spanId=span001, parentSpanId=span000] Start getUserContracts()
+
+
+step 3: Contract-Service receives it
+------------------------------------
+=>Reads trace headers → creates Span ID span002 (Parent = span001)
+=>Calls Invoice-Service with updated headers:	traceparent: 00-abc12345efgh6789ijkl-span002-01
+
+Ex:- [Contract-Service] [traceId=abc12345efgh6789ijkl, spanId=span002, parentSpanId=span001] Fetching Contracts
+
+
+
+step 4: Invoice-Service executes
+--------------------------------
+=> Creates Span ID span003 (Parent = span002)
+Ex:- [Invoice-Service] [traceId=abc12345efgh6789ijkl, spanId=span003, parentSpanId=span002] Generating Invoice
+
+step 5: All trace data sent to Collector
+----------------------------------------
+=>Each service sends trace details (Trace ID, Span ID, Parent Span ID, timestamps, duration, errors) to OpenTelemetry Collector.
+
+step 6:Visualization in Grafana
+--------------------------------
+=>Grafana + Tempo receives traces from the collector. 
+	API-Gateway (span000) ───────────────────────────────┐
+   		User-Service (span001) ───────────────────────┐
+       			Contract-Service (span002) ────────────┐
+           			Invoice-Service (span003) ─────┐
+=> Each line shows Start time, Duration, Parent-child relation, Errors (if any)
+
+
+
+Explanation
+-----------
+We have an API Gateway in front of our microservices. When a request enters the gateway, OpenTelemetry creates a Trace ID and Span ID.
+These IDs are passed through all downstream services (User, Contract, Invoice) via headers. Each service generates its own span but shares the same trace ID.All trace data is collected by the OpenTelemetry Collector and visualized in Grafana, where we can see the full journey of a request from Gateway to Invoice.
+
+Challenges
+==========
+Performance overhead: tracing every request can be costly → use sampling(collect only a subset of requests like 0.1 #only 10% of requests).
+Traces can generate huge amounts of data — especially in a microservices architecture with many services and APIs. to avoid this Configure retention policies (auto-delete old data).
+Security concerns (trace IDs may leak sensitive data if logs are exposed).
+
+Tools
+======
+1)OpenTelemetry (OTel)
+->OpenTelemetry is an open standard developed by CNCF that allows us to collect telemetry data — such as traces, logs, and metrics — from distributed systems.It standardizes how data is captured so that we can send it to any backend like Jaeger or Grafana. In our project, we used OpenTelemetry to automatically trace requests across microservices.
+
+2)Micrometer Tracing
+->Micrometer Tracing is the new tracing library in Spring Boot 3 that replaced Spring Cloud Sleuth.
+It provides a simple API to capture trace and span information and integrates with OpenTelemetry to export those traces to tools like Grafana.
+So, it’s basically the Spring Boot bridge for OpenTelemetry.
+
+3)Grafana + Tempo
+->Grafana Tempo is an open-source, highly scalable distributed tracing backend.
+->It stores trace data (Trace IDs, spans, timestamps, durations, errors) and integrates seamlessly with Grafana UI.
+->Tempo is lightweight because it does not index full trace data — it relies on trace IDs to fetch traces, which reduces storage and operational overhead.
+
+Implementation
+===============
+Add micrometer-tracing-bridge-otel, opentelemetry-exporter-otlp Dependencies in all Microservices.
+Configure in yml file  in all Microservices.
+
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+  otlp:
+    tracing:
+      endpoint: http://localhost:4317  # Tempo OTLP gRPC endpoint
+
+Run Grafana + Tempo => 
+docker run -d --name tempo -p 3200:3200 grafana/tempo:latest
+docker run -d --name grafana -p 3000:3000 grafana/grafana:latest
+Note: Add Tempo as a data source in Grafana.Use Grafana Explore → Traces to view distributed traces.
+
+RealTime Example 
+=================
+In our Spring Boot microservices, we use Micrometer Tracing to automatically instrument our services. OpenTelemetry captures trace and span data and sends it to Grafana Tempo through the OpenTelemetry Collector.Each service propagates Trace IDs and Span IDs via headers, so we can visualize the full journey of a request from API Gateway to downstream services. This allows us to detect bottlenecks, failures, and monitor performance across microservices in real time.
+
+
+Distributed Tracing, Benefits, Trace Id, Span Id, Trace context propagation, Flow, Challenges, Tools, Implementation, Example

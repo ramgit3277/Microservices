@@ -1,0 +1,71 @@
+=========================================================================================================================================================
+Strangler Pattern
+=========================================================================================================================================================
+What is Strangler Pattern?
+--------------------------
+->The Strangler Pattern is a migration strategy where we gradually replace a legacy monolith with Spring Boot microservices. 
+We put an API Gateway in front, route some features to the new services while the rest still go to the monolith, and incrementally move 
+functionality until the monolith is fully decommissioned. This reduces risk, supports incremental modernization, and avoids a risky 
+big-bang rewrite.
+
+Before the Pattern (Problems)
+-----------------------------
+->Legacy monolith systems are large, tightly coupled, and hard to change.
+->Rewriting from scratch is risky Big-bang migration → high failure risk. 
+Hard to ensure feature parity.
+Downtime during migration.
+->Businesses need gradual modernization while keeping the system running.
+
+
+Intent / Purpose
+----------------
+->Gradually replace a legacy system by building new functionality as microservices.
+->Strangle the old system piece by piece until it is completely replaced.
+->Ensure zero downtime migration with continuous delivery.
+
+Structure	[Client → [Gateway/Router] → (Monolith OR Microservice)]
+---------
+->Proxy / Routing Layer (API Gateway, Spring Cloud Gateway, Nginx, etc.) → directs traffic either to legacy monolith or new microservice.
+->New Service(s) → built in Spring Boot, replacing functionality of legacy modules.
+->Legacy System → still handles untouched modules.
+
+Flow
+----
+->Client sends request.
+->Router decides → legacy OR new service.
+->Over time, more routes point to new microservices.
+->Eventually, monolith is fully replaced → can be decommissioned.
+
+Real-world Analogy
+-------------------
+->Like a strangler fig tree: it grows around a host tree, gradually replacing it until the host is gone.
+->Similarly, microservices “grow” around a monolith until the monolith is obsolete.
+
+Advantages
+-----------
+✅ Gradual migration (less risk than big-bang rewrite).
+✅ Zero/minimal downtime.
+✅ Business continuity (users keep using system).
+✅ Easier testing of new services in isolation.
+✅ Lower initial cost compared to full rewrite.
+
+Disadvantages / Pitfalls
+----------------------------
+⚠️ Temporary complexity (monolith + microservices + routing).
+⚠️ Data synchronization between old and new systems.
+⚠️ Might take years for full migration.
+⚠️ Risk of duplicated logic during transition.
+⚠️ Gateway/routing adds performance overhead.
+
+When to Use
+------------
+->Large legacy monolith needs modernization.
+->Business cannot afford downtime.
+->Gradual migration with incremental releases is preferred.
+->Useful when rewriting everything at once is too risky.
+
+Relation to Other Patterns
+--------------------------
+->Related to Adapter Pattern (wrapping legacy code with a new interface).
+->Works well with Anti-Corruption Layer (to avoid polluting new services with legacy models).
+->Often used with API Gateway Pattern.

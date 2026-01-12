@@ -1,0 +1,81 @@
+1. Decomposition Patterns
+
+Decompose by Business Capability → Split services around business functions (e.g., Order, Payment, Shipping).
+
+Decompose by Domain-Driven Design (DDD) → Align services with domain-driven design (bounded contexts).
+
+
+2. Database Patterns
+
+Database per Service → Each service owns its database.
+
+Shared Database (anti-pattern, but sometimes discussed).
+
+Saga Pattern (for distributed transactions).
+
+CQRS (Command Query Responsibility Segregation) → Separate write & read models.
+
+Event Sourcing → Persist events instead of just final state.
+
+
+
+3. Communication Patterns
+
+Synchronous (REST/gRPC) vs Asynchronous (Messaging/Event-driven).
+
+API Gateway Pattern → Single entry point for clients.
+
+Service Registry & Discovery (e.g., Eureka, Consul).
+
+
+
+4. Resilience Patterns
+
+Circuit Breaker → Stop cascading failures.
+
+Retry Pattern → Retry failed requests with backoff.
+
+Timeout Pattern → Don’t let requests hang forever.
+
+Bulkhead Isolation → Isolate resources to prevent failures from spreading.
+
+
+
+5. Observability Patterns
+
+Log Aggregation → Centralized logging (ELK, Splunk).
+
+Distributed Tracing → Track requests across services (Jaeger, Zipkin).
+
+Metrics & Monitoring → Prometheus, Grafana.
+
+
+6. Security Patterns
+
+Access Token / JWT for service-to-service communication.
+
+OAuth2 / OpenID Connect for user authentication.
+
+API Gateway for Security (rate limiting, throttling).
+
+
+
+7. Deployment Patterns
+
+Blue-Green Deployment → Two environments, switch traffic gradually.
+
+Canary Deployment → Release to small subset first.
+
+Sidecar Pattern → Deploy helper components (like Envoy, Istio) alongside services.
+
+
+
+8. Cross-Cutting Concerns
+
+Externalized Configuration → Centralized config (Spring Cloud Config, Consul).
+
+Service Mesh → Abstracts communication, security, observability.
+
+Strangler Fig Pattern → Gradually replace monolith with microservices.
+
+

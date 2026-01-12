@@ -1,0 +1,350 @@
+==========================================================================================================================================================
+DB per Service
+==========================================================================================================================================================
+What is "Database per Service" Design Pattern?
+----------------------------------------------
+->In microservices architecture, the Database per Service (DB-per-service) pattern means that each microservice has its own private 
+database schema.
+->No other microservice is allowed to access this database directly.
+->Communication and data sharing happen only through APIs (typically REST or gRPC) or event-driven messaging, not by directly reading each 
+other’s database.
+
+Why do we need DB per Service?
+------------------------------
+->loose coupling – Services remain independent; changing one database does not break others.
+->Autonomy – Each team can choose the best database technology for their service (SQL, NoSQL, Graph DB, etc.).
+->Scalability – Services and their databases can scale independently.
+->Security – Service data is encapsulated; no direct foreign access.
+->Resilience – If one database goes down, only that service is affected, not the whole system.
+
+Challenges with DB per Service
+-------------------------------
+->Data Duplication – Same data may exist across multiple services.
+->Data Consistency – Hard to enforce ACID transactions across services since each has its own DB.
+   Solution: Eventual Consistency (via Kafka, RabbitMQ, etc.).
+->Complex Queries (Joins) – You can’t join across DBs directly.
+   Solution: Use API Composition or CQRS (Command Query Responsibility Segregation).
+->Reporting/Analytics – Harder since data is distributed. Usually handled with data warehouses or ETL pipelines.
+
+When to use
+------------
+->Best for large, complex systems needing scalability and autonomy.
+->When services are developed by different teams.
+->When services may evolve independently or need different databases.
+
+Integration Patterns for DB per Service
+------------------------------------------
+->Since services can’t directly query each other’s databases, they need integration patterns to share data:
+
+1. API Composition (Synchronous)
+--------------------------------
+->One service calls other services’ APIs and merges the data.
+->Ex:- Order Service calls User Service to fetch customer info.
+->Combines Order + User data into a single response.
+
+✅ Simple
+❌ Latency increases if multiple services are involved
+
+2. CQRS + API Gateway
+---------------------
+->Command side updates each service’s DB.
+->Query side fetches data via an API Gateway, which routes requests to multiple services and composes the response.
+
+✅ Optimized queries
+❌ More infrastructure
+
+3. Event-Driven Messaging (Asynchronous)
+----------------------------------------
+->Services publish events when data changes.
+->Other services consume those events and update their own DBs.
+->Ex :- Order Service → publishes OrderCreatedEvent.
+->Inventory Service → consumes event, reduces stock.
+
+✅ Loose coupling, scalable
+❌ Eventual consistency (not real-time consistency)
+
+==========================================================================================================================================================
+Shared Database Design Pattern
+==========================================================================================================================================================
+->Shared Database pattern means multiple microservices access the same physical database schema.
+->Legacy systems being broken down into microservices but still tied to one big database.
+->For small systems where separate databases for each service may be overkill.
+
+Pros
+----
+->Easy to implement, especially if migrating from a monolith.
+->Strong transactional consistency (ACID) because all services use the same DB.
+
+Cons
+----
+->Creates tight coupling between services (schema changes affect all).
+->Scalability bottleneck (all services depend on one DB).
+
+==========================================================================================================================================================
+CQRS (Command Query Responsibility Segregation)
+==========================================================================================================================================================
+
+->CQRS is a design pattern where you separate the read and write operations of your application into different models
+i)Command → Handles write operations (Create, Update, Delete).
+ii)Query  → Handles read operations (Fetching data).
+->This avoids using the same data model for both reading and writing, which often leads to complexity and performance issues.
+Example:E-commerce app: 90% users are browsing, 10% are buying. Scaling the query side separately reduces infrastructure cost.
+
+Advantages
+-----------
+->Scalability:	Read and write operations can scale separately.
+->Performance:	Optimized models for read/write improve speed.
+->Better Separation of Concerns	Easier to maintain, test, and evolve.
+->Suitable for Event Sourcing	Easily integrated with Event Sourcing for history tracking.
+
+Disadvantages
+-------------
+->Adds architectural complexity.
+->Eventual Consistency	Data sync between command and query sides may not be immediate.
+->Overhead for Small Apps Not ideal for simple CRUD applications.
+->Requires Synchronization Needs messaging/event bus for syncing data.
+
+Architecture Diagram
+---------------------
+Client
+  |
+  |----> Command API (Spring Boot Microservice)
+  |         |--> Write DB (Postgres, MongoDB, etc.)
+  |         |--> Publishes event to Kafka/RabbitMQ
+  |
+  |----> Query API (Spring Boot Microservice)
+            |--> Subscribes to events
+            |--> Updates Read DB (Redis, Elasticsearch, etc.)
+
+
+Event Synchronization Flow
+--------------------------
+1)Client sends command (e.g., Create Order)
+2)Command Service updates the write DB
+3)It publishes an event to Kafka/RabbitMQ
+4)Query Service listens to the event
+5)Query Service updates the read DB
+6)Read API is served from the read DB
+
+When to Use CQRS?
+------------------
+->High read/write load imbalance (e.g., 90% reads, 10% writes)
+->Complex domain logic for commands
+->Need for eventual consistency & audit logs
+->When integrating event sourcing
+
+When Not to Use?
+-----------------
+->Simple CRUD applications
+->Projects with tight deadlines or small teams
+->When strong consistency is critical
+
+==========================================================================================================================================================
+2PC?
+==========================================================================================================================================================
+
+What is 2PC?
+-------------
+->The Two-Phase Commit (2PC) protocol is a distributed transaction management protocol that ensures atomicity (all-or-nothing) across
+ multiple databases or systems.
+->It’s typically used in distributed systems where one transaction spans multiple nodes (databases, services).
+->In a monolithic system (single DB), ACID transactions handle consistency. But in distributed systems (multiple DBs/services), we need 
+a way to Coordinate across multiple participants Ensure no service commits while others fail
+->A Transaction Coordinator (TC) manages the process.
+
+How 2PC Works?
+--------------
+->It has two phases coordinated by a Transaction Coordinator (TC)
+->Mostly we don't use it in monolithic application. we use this when a monolithic app is connected to multiple databases.
+
+*)Phase 1: Prepare (Voting Phase)
+->The coordinator sends a “Prepare to Commit” request to all participants.
+->Each participant:
+Executes the transaction locally (but does not commit yet).
+Writes changes to a transaction log (for recovery).
+Responds with “Yes” (ready to commit) or “No” (abort).
+
+*)Phase 2: Commit (Decision Phase)
+->If all participants reply YES → coordinator sends “Commit”.
+->If any participant replies NO or times out → coordinator sends “Rollback”.
+->Participants then commit or rollback and acknowledge back.
+
+Disadvantages of 2PC?
+---------------------
+❌ Blocking problem → If coordinator crashes after sending “Prepare” but before “Commit”, participants wait indefinitely (they’ve locked resources).
+❌ Performance overhead → Requires multiple network roundtrips and logging → slow.
+❌ Single point of failure → Coordinator crash can leave participants in uncertain state.
+❌ Not suitable for microservices → Services are loosely coupled, long-running, and need high scalability → 2PC hurts performance.
+
+==========================================================================================================================================================
+Saga 
+==========================================================================================================================================================
+
+What is Saga Design Pattern?
+----------------------------
+->When you have multiple microservices working together to complete a business transaction, each service has its own database.
+->In such cases, a distributed transaction (like in a traditional monolith) is not possible, because there’s no single database or 
+transaction manager.
+->Saga Pattern is a way to manage distributed transactions in microservices. It breaks the transaction into a series of smaller local 
+transactions, each executed by a microservice.
+*)If all steps succeed → ✅ transaction is complete.
+*)If something fails → ❌ previously completed steps are compensated (rolled back) using "undo" actions.
+
+Example
+-------
+Imagine an Order Management System:
+
+i)Order Service → creates an order.
+ii)Payment Service → deducts money.
+iii)Inventory Service → reserves stock.
+iv)Shipping Service → ships the product.
+If shipping fails at step 4, you need to rollback payment and inventory reservation.
+With Saga, each service knows how to roll back if something fails.
+Without Saga, you'd end up with inconsistent data (payment deducted but no order delivered).
+
+Why do we need Saga?
+--------------------
+->Traditional monolithic apps use ACID transactions with two-phase commit (2PC) → not scalable in microservices.
+->Microservices usually use distributed databases → 2PC is slow, complex, and breaks availability.
+
+When to use Saga?
+-----------------
+✅ Long-running business transactions across multiple microservices
+✅ When services own separate databases
+✅ When eventual consistency is acceptable
+✅ When compensating actions are possible (e.g., refund, cancel, restock)
+
+Advantages
+------------
+✅ Keeps data consistent across microservices.
+✅ Removes need for distributed transactions (like 2PC, which doesn’t scale).
+✅ Works well with event-driven architecture (asynchronous).
+✅ Services stay loosely coupled.
+✅ Easier fault tolerance → failed step can trigger rollback automatically.
+
+Disadvantages
+--------------
+❌ Complexity increases → each service needs to define compensation logic.
+❌ Debugging is harder → since the flow spans multiple services and messages.
+❌ Performance overhead → because of multiple events/messages.
+❌ Partial failure handling is tricky (what if a compensation step also fails?).
+
+->There are two main ways to implement Saga in microservices:
+1. Choreography (Event-Driven, No Central Controller)	=>Use Spring Boot + Kafka (or RabbitMQ).
+------------------------------------------------------
+->There is no central coordinator, Each service publishes an event after finishing its task. The next service listens to the event and acts.
+->If failure happens → service publishes a compensating event to undo.
+✅ Simple, no central dependency.
+❌ Hard to manage when saga grows (too many events flying around → "event hell").
+
+Flow:-
+-----
+->Order Service creates an order and publishes the "OrderCreated" event.
+->Payment Service listens for "OrderCreated" and processes payment, publishing "PaymentProcessed".
+->Inventory Service listens for "PaymentProcessed" and updates inventory, and so on.
+
+
+2. Orchestration (Central Controller)	=>Use a Saga Orchestrator service frameworks like Camunda, Axon Framework, Temporal, Netflix Conductor).
+-------------------------------------
+->A single SAGA Execution Coordinator (orchestrator) controls the flow of the entire saga.
+->The orchestrator tells each service when to start, what to do, and when to proceed to the next step.
+->The orchestrator has detailed knowledge of each service and their responsibilities in the saga.
+->If something fails, orchestrator triggers compensating actions.
+
+Flow:-
+-----
+The SAGA Execution Coordinator starts the saga and tells the Order Service to create the order.
+Once the Order Service succeeds, the orchestrator tells the Payment Service to process the payment, and so on.
+
+✅ Easier to manage workflows, centralized logic.
+❌ Orchestrator can become a single point of failure / bottleneck.
+
+
+==========================================================================================================================================================
+Event Sourcing
+==========================================================================================================================================================
+Problem Without Event Sourcing?
+--------------------------------
+->In Crud Application we store only the current state.
+Example: orders table → id=101, status=SHIPPED.
+->we lose the history of how it got there (PLACED → PAID → SHIPPED).
+->In microservices, if multiple services depend on this data, you struggle with:
+  Audit → “Who changed what, and when?”
+  Consistency → Keeping multiple services in sync.
+  Debugging → Can’t easily replay and see what happened.
+
+What is Event Sourcing?
+-----------------------
+->The Event Sourcing Pattern is a way to store data by recording every change as a sequence of events, instead of just saving the latest state. 
+->This approach is particularly useful for applications needing a complete history of operations, easy data recovery, or complex auditing. 
+Ex:- Think of it like a bank passbook: instead of just seeing your current balance, you see every transaction that happened.
+
+
+Why do we need Event Sourcing?
+------------------------------
+->In microservices, data is often distributed across services, and maintaining consistency is hard.
+->Event sourcing provides:
+Auditability → You know exactly what happened and when.
+Replayability → You can rebuild state if needed (e.g., after a bug fix).
+Integration → Other services can react to events.
+Scalability → Events are naturally publishable (Kafka, RabbitMQ).
+
+How it works (Flow)?
+-------------------
+i)Capture Events Instead of State: Every system modification is documented as an event (e.g., “order created,” “item added,” “order completed”)
+ rather than just preserving the final state (e.g., “order is completed”). Every event denotes a distinct action or modification.
+ii)Store Events in Sequence: All events are stored in a sequence (often in a database or event store) in the exact order they occurred. 
+This sequence of events acts as the "source of truth" for the system.
+iii)Reconstruct State by Replaying Events: When you need to know the current state, the system “replays” or processes all past events to 
+build up the state from scratch.
+iv)Handle New Events: As new changes happen, new events are created and added to the sequence. For instance, if an order is updated,
+ a new event (e.g., “order updated”) is added to the sequence without changing or removing past events.
+v)Replay Events for Debugging: If you need to see the history or investigate an issue, you can replay events to see how the state evolved 
+over time. This replay ability makes it easy to understand the sequence of actions taken and trace any errors or issues.
+
+When to use Event Sourcing?
+---------------------------
+✅ Use it when:
+
+Banking & Finance → Every transaction must be stored.
+E-commerce → Order lifecycle, payments, refunds.
+Healthcare → Medical record audit trail.
+IoT & Analytics → Time-series event logs.
+
+❌ Avoid it when:
+
+Your app is simple CRUD with no complex history needs.
+Storage & replay overhead is not justifiable.
+
+Advantages
+-----------
+🔍 Audit trail → Nothing is lost, every change is tracked.
+⏪ Rebuild state → Replay events to fix bugs or rebuild database.
+📡 Integration → Easy to notify other services (events are natural integration points).
+🕵 Debugging & Forensics → Investigate “what went wrong” historically.
+⚡ Scalable → Works well with event-driven architectures.
+
+Disadvantages
+-------------
+🧩 Complexity → Extra concepts: event store, replay, projections.
+💾 Storage → Events grow indefinitely.
+⏱ Rebuild time → Replaying many events can be slow (need snapshots).
+🌀 Event versioning → What if your schema changes (e.g., added new fields)?
+🧑‍💻 Learning curve → Developers need to think in terms of events, not rows.
+
+How to implement in Spring Boot Microservices
+---------------------------------------------
+Command Layer → Accept user requests (e.g., REST controller).
+Aggregate / Domain Logic → Validate and create events.
+Event Store → Store events (options: Kafka, EventStoreDB, even a SQL table).
+Event Publisher → Publish to Kafka/RabbitMQ.
+Projections / Query Models → Build materialized views for queries (CQRS often used)
+
+Event Sourcing vs. CQRS	(We use both to work together)
+-----------------------
+->Event Sourcing → Focused on how data is stored (as events).
+->CQRS → Splits commands (write) and queries (read) into separate models.
+
+
+
+

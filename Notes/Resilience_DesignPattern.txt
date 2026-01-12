@@ -1,0 +1,356 @@
+============================================================================================================================================================
+Resilience in Microservices
+============================================================================================================================================================
+->resilience refers to the ability of a system to handle failures gracefully and recover quickly without compromising the availability or stability of the entire system.
+->
+Why Do We Need Resilience in Microservices?
+------------------------------------------
+->In microservices architecture, multiple independent services communicate with each other over a network. Given the complexity 
+and distributed nature, failures can happen anywhere due to:
+
+i)Network issues (timeouts, latency, etc.)
+ii)Dependency failures (e.g., one service fails, affecting all dependent services)
+iii)Hardware or software crashes
+iv)Database or external service unavailability
+->Without resilience, a failure in one service can cascade and cause the entire system to fail.
+->By implementing resilience patterns, we can mitigate the risk of failure and recover quickly
+->We use resilience libraries like Resilience4j or Hystrix(Deprecated) to implement resilience patterns. below are some
+
+1)Circuit Breaker Pattern → Prevents hammering a failing service.
+2)Retry Pattern → Handles transient failures.
+3)Time Limiting Pattern → Ensures no request waits forever.
+4)Bulkhead Pattern → Isolates resources for different calls.
+5)Rate Limiter → Prevents system from being overloaded.
+
+Integrating Resilience in Spring Boot Microservices
+==================================================
+1)Configuring Resilience with Spring Cloud Config
+2)Monitoring and Logging
+->To effectively monitor and debug resilience patterns, use Spring Boot Actuator and a logging tool such as Micrometer with Prometheus and Grafana for 
+ visualizing metrics.
+3)Service Discovery with Spring Cloud Netflix Eureka
+->Ensure that services are resilient even during scaling by using Eureka for service discovery and Ribbon for client-side load balancing.
+
+
+============================================================================================================================================================
+1)Circuit Breaker Pattern
+============================================================================================================================================================
+What is the Problem Before the Circuit Breaker Design Pattern?
+--------------------------------------------------------------
+->Failure Propagation: In a microservices architecture, each service often depends on other services. If one service goes down or behaves 
+unpredictably (e.g., takes too long to respond), it can cause a chain reaction, where dependent services repeatedly fail due to timeouts 
+or bad responses.
+->Timeouts and Resources: When a service experiences failure or delays, the system may keep retrying calls to the failing service, 
+consuming valuable resources like CPU and memory, and further increasing load, making things worse (a busy wait situation).
+->Performance Degradation: Multiple retries lead to a heavy load on the service, further degrading system performance.
+->Service Unavailability: As the failures cascade, the system as a whole can experience downtime or become unreliable.
+
+What is the Circuit Breaker Design Pattern?
+------------------------------------------
+->The Circuit Breaker pattern is used to prevent a failure in one service from affecting the whole system. When a service starts to fail, 
+the circuit breaker opens, and subsequent requests to that service are either rejected or routed to a fallback.
+->The Circuit Breaker monitors a service’s health, and when it detects failures, it opens the circuit and either redirects 
+traffic or returns a fallback response.
+
+->Closed State: In the closed state then the circuit breakers allows all the requests to pass through to the service.
+->Open State: When the number of the failure exceeds the threshold, the circuit breaker opens the circuit and all the further requests 
+fail immediately without attempting to contact the service.
+->Half Open State: After the timeout period, the Circuit breaker allows the limited Breaker transitions back to the closed state. 
+If they fails, the circuit breaker returns to the open state.
+
+Why Do We Need the Circuit Breaker Pattern?
+-------------------------------------------
+->Prevents Cascading Failures: If one service fails, it won't crash the entire system.
+->Improves System Stability: Allows degraded service with fallback methods rather than a total failure.
+->Ensures Graceful Degradation: Users can still get basic functionality, even if part of the system fails.
+->Better Resource Management: It avoids wasting resources by not continually trying to call a service that's known to be failing.
+
+Disadvantages of the Circuit Breaker Pattern?
+---------------------------------------------
+->Increased Complexity: Implementing and tuning the circuit breaker can be complex, especially in highly distributed systems.
+->Potential for False Positives: If the thresholds are set too aggressively, the system may trip the circuit breaker too often,
+ leading to unnecessary failures.
+->Delay in Recovery: The recovery time may not be optimal if the timeout is too long or too short, which can impact system performance.
+->Fallback Handling: You need to implement proper fallback mechanisms, which could add additional overhead to the system.
+
+Components of the Circuit Breaker Pattern?
+-----------------------------------------
+->State Management:
+	i)Closed: Normal operation. Requests are passed through to the service.
+	ii)Open: Requests are immediately blocked, and a fallback is provided.
+	iii)Half-Open: Some requests are passed through to test if the service has recovered.
+
+->Failure Counter: The percentage of failed requests needed to open the circuit. If too many requests fail (e.g., 50%), 
+  the circuit breaker will open.
+->Timeouts: A time period that dictates how long the circuit breaker stays in the Open state before attempting to recover.
+->Fallbacks: An alternative behavior or response when a failure occurs, such as returning default data or cached responses.
+->Recovery: After a certain time, the system checks if the service is back online and tries again with a few test requests.
+
+Flow
+-----
+i)Normal Flow (Closed State):
+The service performs as expected.
+If the service call succeeds, the circuit remains in the closed state.
+If the call fails, the failure is recorded. If failures exceed a threshold within a given time window, the circuit breaks and moves to the open state.
+
+ii)Failure Detected (Open State):
+=>The service is temporarily unavailable, or a large number of failures have occurred.
+=>No requests are forwarded to the failing service.
+=>The system either returns a fallback response, an error, or redirects traffic to a backup service.
+
+iii)Recovery Test (Half-Open State):
+=>After a fixed period, the circuit enters the half-open state.
+=>A few requests are allowed to pass through to test if the service is working again.
+=>If these requests are successful, the circuit breaker closes again.
+=>If the requests still fail, the circuit remains open.
+
+iv)Fallback Mechanism:
+=>When the circuit is open, the system can return a fallback response, like cached data, a default value, or an error message.
+=>This prevents the service from having to deal with a high load of failed requests and gives time for the failing service to recover.
+
+How to Implement?
+------------------
+->We can implement Circuit breakers is through the Spring Cloud Circuit Breaker library, which supports different backend implementations 
+such as Resilience4j, Hystrix
+
+Steps:
+-----
+->Add resilience4j-circuitbreaker dependency in your pom.xml.
+->Annotate methods with @CircuitBreaker.
+  @CircuitBreaker(name = "myServiceCircuitBreaker", fallbackMethod = "fallbackMethod")
+  public String callExternalService() {
+    // Logic that may fail (e.g., calling an external API)
+  }
+->Define fallback methods.
+ public String fallbackMethod(Exception e) {
+    return "Fallback response";
+  }
+->We need to configure properties in application.yml or application.properties
+resilience4j.circuitbreaker:
+  instances:
+    myServiceCircuitBreaker:
+      registerHealthIndicator: true
+      failureRateThreshold: 50  # When 50% of the requests fail, it will trip the breaker
+      slowCallRateThreshold: 100  # When 100% of the requests are slow, it trips
+      slowCallDurationThreshold: 2s  # Threshold for slow calls
+      waitDurationInOpenState: 5000ms  # Time to wait in open state before transitioning to half-open
+      permittedNumberOfCallsInHalfOpenState: 3  # Number of calls to test during the half-open state
+      minimumNumberOfCalls: 5  # Minimum number of calls to consider before evaluating failure rate
+      slidingWindowSize: 10  # Sliding window size for failure rate calculation
+
+Example:- When a customer tries to pay via credit card, PaymentService calls CardService to validate and process the card.If CardService starts failing (e.g., due to network or database issues), continuously retrying it will make things worse.
+============================================================================================================================================================
+2)Retry Pattern
+============================================================================================================================================================
+->The Retry Pattern is a resilience strategy used in microservices where you automatically retry a failed request a certain number 
+of times before giving up.
+->It is useful when a failure is temporary, like: Network glitches, Service being momentarily unavailable, Timeout due to temporary load
+
+Why Use the Retry Pattern?
+---------------------------a
+->In distributed systems, temporary failures are common. Retry helps to:
+ i)Recover automatically from short-term issues
+ ii)Avoid unnecessary user errors or alerts
+ iii)Reduce manual intervention for minor failures
+
+Disadvantages
+-------------
+ i)Increased latency (due to waiting and retrying)
+ii)System overload if many retries happen during failures
+iii)Risk of duplicate operations if retries are not handled properly
+
+Implementation
+-----------------
+->Add resilience4j-retry in your pom.xml
+->Using Resilience4j, you can add retry easily:
+@Retry(name = "myRetryService", fallbackMethod = "fallbackMethod")
+public String callExternalService() {
+    // Call that might fail
+}
+->Add below configuration in application.yml
+resilience4j.retry:
+  instances:
+    myRetryService:
+      maxAttempts: 3		# Try the operation up to 3 times.
+      waitDuration: 1s		# Wait 1 second between each retry attempt.
+
+Example:When AccountService sends an OTP or transaction alert, NotificationService might fail due to temporary SMS gateway issues.Instead of failing immediately, Retry a few times before throwing an error.
+
+============================================================================================================================================================
+3)Time Limiter Pattern
+============================================================================================================================================================
+->The Time Limiting Pattern is a resilience pattern used in microservices to prevent a service call from waiting indefinitely 
+for a response from another service.
+->If the response does not arrive within the maximum time limit, the request is terminated, and fallback/error handling logic can take over.
+
+->In distributed systems, network calls are unreliable. Some common issues:
+i)Downstream services may be slow due to load.
+ii)Network latency can be unpredictable.
+iii)Service calls may hang indefinitely if not controlled.
+
+->Without a time limiter:
+i)Requests pile up in threads.
+ii)The system suffers from thread starvation.
+iii)Eventually, it can cause a cascading failure (one slow service brings down others).
+
+Implementation
+--------------
+->Add resilience4j-timelimiter Dependency
+->Add Configuration in application.yml file
+resilience4j.timelimiter:
+  instances:
+    myService:
+      timeout-duration: 2s			//Max time for execution.
+      cancel-running-future: true		//Cancels the task if it exceeds timeout.
+
+Ex:-
+@TimeLimiter(name = "myService", fallbackMethod = "fallbackResponse")
+public CompletableFuture<String> callRemoteService() {
+    return CompletableFuture.supplyAsync(() -> {
+        try {
+            Thread.sleep(4000); // Simulated delay
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+        return "Response from remote service";
+    });
+}
+
+private CompletableFuture<String> fallbackResponse(Throwable ex) {
+    return CompletableFuture.completedFuture("Fallback response due to timeout");
+}
+
+Example:- Government verification APIs can be slow, sometimes taking 10+ seconds. You can’t make your user wait that long on login.
+
+============================================================================================================================================================
+4)Bulkhead Pattern
+============================================================================================================================================================
+->The Bulkhead Pattern is a resilience pattern that isolates different parts of a system into separate pools of resources 
+(like threads, connections, or services), so that a failure in one part does not sink the entire ship.
+->The name comes from ship design: bulkheads are watertight compartments—if one is flooded, the whole ship doesn’t sink.
+->In microservices Each remote call or operation is executed in a separate thread pool or semaphore.
+
+Note: Semaphore:- It is a concurrency control mechanism that limits how many threads or tasks can access a shared resource at the same time.
+Ex:- Imagine a parking area with 3 slots. only 3 cars can park at a time. the 4th car must wait until someone leaves.
+If one pool is overloaded or fails, the rest of the application continues running normally..
+
+->Without Bulkhead:
+i)One slow downstream service can consume all threads.
+ii)Other services also become unresponsive.
+iii)Causes cascading failures across the system.
+
+->With Bulkhead:
+i)Each dependency has its own thread/semaphore pool.
+ii)If Service A fails, Service B is still available.
+iii)Improves fault isolation, stability, and resilience.
+
+How It Works
+-------------
+Two main strategies:
+
+1)Semaphore Isolation
+Instead of thread pools, use a fixed number of concurrent calls.
+If limit reached, requests are rejected.
+Lighter than thread pools (no thread management overhead).
+
+2)Thread Pool Isolation
+Each remote call has its own thread pool.
+If the pool is full, requests are rejected immediately.
+Prevents one slow service from blocking others.
+Useful when isolating long-running external calls.
+
+Implementation
+---------------
+->Add resilience4j-bulkhead Dependency
+->Add Configuration in application.yml
+resilience4j.bulkhead:
+  instances:
+    myService:
+      max-concurrent-calls: 5   # Semaphore-based (max parallel calls)
+      max-wait-duration: 10ms   # Wait time if all slots busy
+
+resilience4j.thread-pool-bulkhead:
+  instances:
+    myThreadPoolService:
+      max-thread-pool-size: 10		# 👈 Max threads
+      core-thread-pool-size: 5		# 👈 Minimum threads kept alive
+      queue-capacity: 20		# 👈 Requests waiting in queue
+
+->Use Semaphore Bulkhead for lightweight operations (less thread management).
+@Bulkhead(name = "myService", type = Bulkhead.Type.SEMAPHORE, fallbackMethod = "fallbackResponse")
+    public String callRemoteService() {}
+
+->Use Thread Pool Bulkhead for blocking calls (e.g., REST, DB queries).
+@Bulkhead(name = "myThreadPoolService", type = Bulkhead.Type.THREADPOOL, fallbackMethod = "fallbackResponse")
+    public CompletableFuture<String> callRemoteService() {}
+
+Example:- Suppose CustomerService calls AccountService (balance info), KYCService (ID verification), LoanService (loan eligibility)
+If LoanService suddenly becomes slow or hangs, we don’t want all threads of CustomerService to be stuck.So we use Bulkhead to allocate separate 
+thread pools for each dependency.
+
+============================================================================================================================================================
+5)Rate Limiter
+============================================================================================================================================================
+->The Rate Limiter Pattern controls the number of requests a service or resource can handle in a given time window.
+->For example Define a limit (e.g., 10 requests per second). If requests exceed the limit → they are rejected or delayed.
+
+Why is it Needed?
+-----------------
+->Prevents abuse (e.g., too many requests from a client).
+->Protects downstream services from being overwhelmed.
+->Ensures stability and predictable performance under heavy load.
+->Helps in cost control when using external APIs (many APIs charge per request).
+
+
+Implementation
+---------------
+->Add resilience4j-ratelimiter Dependency
+->Add Configuration in application.yml
+resilience4j.ratelimiter:
+  instances:
+    myService:
+      limit-for-period: 5          # Max 5 calls per refresh period
+      limit-refresh-period: 1s     # Refresh every 1 second
+      timeout-duration: 500ms      # How long to wait for a permit
+
+->Use code in Service class
+@RateLimiter(name = "myService", fallbackMethod = "rateLimitFallback")
+    public String processRequest() {
+        return "Processed successfully at " + System.currentTimeMillis();
+    }
+
+    public String rateLimitFallback(Throwable ex) {
+        return "Too many requests - please try again later";
+    }
+
+Example:- Payment gateways usually have rate limits (e.g., “Max 100 requests per second per client ID”). If our system exceeds that, we’ll get 429 errors or even temporary bans. We apply Rate Limiter to ensure we don’t exceed vendor limits.
+
+
+Resilience Patterns
+====================
+
+| **Pattern**         | **Purpose**                                      | **How it Works**                                               | **When to Use**                                                       | **Example**                                                             |
+| ------------------- | ------------------------------------------------ | -------------------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| **Time Limiter**    | Fail fast if a call takes too long.              | Defines a **timeout duration** for calls; cancels if exceeded. | When downstream services are **slow/unpredictable**.         | If Payment API doesn’t respond in 2s → timeout + fallback. 
+             |
+| **Bulkhead**        | Isolate resources to prevent cascading failures. | Uses **separate thread pools or semaphores** for each service. | When one service’s slowness could **consume all resources**. | Payment calls (10 threads) vs Notification calls (5 threads).  
+         |
+| **Circuit Breaker** | Stop calling failing services repeatedly.        | Opens the circuit after failures → rejects calls temporarily.  | When a service is **unavailable or failing repeatedly**.     | If Inventory API fails 50% of the time, stop calling until it recovers. |
+
+| **Retry**           | Retry failed calls automatically.                | Re-executes failed calls (with delays/backoff).                | For **temporary failures** (e.g., network glitches).         | Retry 3 times if Shipping API fails before fallback.                    |
+
+| **Rate Limiter**    | Protect services from overload.                  | Restricts number of calls per time window.                     | When you must **throttle requests** to prevent overload.     | Allow max 100 requests/sec to User Service.                             |
+
+
+Note:-
+----------
+*)Instead of adding separate dependency for each pattern we can use resilience4j-spring-boot3 dependency which gives all patterns Includes.
+*)We can use all those 5 patterns for single method also. But normally we use
+	->External REST calls (payment, KYC, shipping)	:	CircuitBreaker + Retry + TimeLimiter + Bulkhead
+	->Internal service calls (within same org)	:	CircuitBreaker + Retry
+*)If we use all five for one method, It will execute in below order
+->RateLimiter		:	Before entering the method
+->Bulkhead		:	Before executing
+->TimeLimiter		:	During method execution
+->Retry			:	After method fails
+->CircuitBreaker	:	After execution completes (or fails)

@@ -1,0 +1,218 @@
+=============================================================================================================================================
+Kafka
+=============================================================================================================================================
+What is Apache Kafka?
+--------------------
+->Apache Kafka is a distributed event streaming platform used to send messages (events) between systems with high scalability, fault tolerance, and reliability. 
+->using this services can communicate asynchronously through events instead of RestAPI's.
+->Kafka is popular for developing event-driven systems, data pipelines, real-time analysis and messaging systems. 
+
+Problems Before Kafka
+---------------------
+->Tight Coupling Between Systems : Services directly called each other or wrote into each other’s databases. if one system is down whole system is stuck.
+->Scalability Issues : Traditional queues could not handle huge volumes of data (millions of events per second).
+->
+Components
+-----------
+1. Producer
+
+->A producer is an application or service that sends messages(events) to a Kafka topic. It will decide to which topic message should go.
+->Example: Order Service publishes order_created events.
+
+2. Topic
+
+->Logical channel where messages are published.
+->Messages are split into partitions for scalability.
+->Example: orders-topic with 3 partitions.
+Ex:- 	A Kafka Topic is like a YouTube channel.
+	A Producer is like a video creator who uploads videos to the channel.
+	A Consumer is like a subscriber who watches the videos.
+
+3. Partition
+
+->The topic can be divided into multiple partitions to parallelize processing and storage.
+->Each message inside a partition has an offset (unique ID).
+Ex:- 
+	Topic = “Bank counter service”
+	Partitions = Multiple counters (windows) in the bank.
+	Customers (messages) enter the bank → they are directed to a counter.
+	At each counter (partition), customers are served in order (FIFO).
+	Different counters serve customers in parallel (scalability).
+
+4. Broker
+->A Kafka broker is a server that runs Kafka and stores data. 
+->Kafka cluster consists of multiple brokers that work together to provide scalability, fault tolerance, and high availability. 
+->Each broker is responsible for storing and serving data related to topics.
+
+5. Consumer
+
+->A Consumer is an application that reads messages from Kafka topics.
+->Kafka allows consumer groups, where multiple consumers can read from the same topic, but Kafka ensures that each message is 
+  processed by only one consumer in the group.
+
+6. Zookeeper / KRaft
+
+->Kafka uses Apache ZooKeeper to manage metadata, control access to Kafka resources.
+->Newer Kafka versions (3.5+) moving to KRaft (Kafka Raft) instead of Zookeeper.
+
+How Kafka Works (Simple Flow)
+-------------------------------
+Producer (e.g., payment-service) sends message → Topic (payments-topic).
+Topic stores data across partitions.
+Consumer (e.g., notification-service) reads messages from topic.
+Kafka does not delete the message immediately after consumption → it keeps it for a configured retention period (e.g., 7 days).
+
+Advantages of Kafka
+--------------------------------------
+->Loose Coupling → Services don’t call each other directly.
+->Scalability → Millions of messages per second.
+->Reliability → Even if a service is down, Kafka keeps the message until it’s back.
+->Asynchronous Communication → Services don’t wait for each other.
+->Event-Driven Architecture → Services react to events instead of synchronous APIs.
+
+Disadvantages
+--------------
+Steeper learning curve.
+Requires separate infrastructure (brokers, zookeeper/kRaft).
+Not great for very small/simple apps (overkill).
+Doesn’t support complex queries (unlike databases).
+
+Real-Time Scenarios
+-------------------
+Scenario 1: Banking Transactions
+---------------------------------
+payment-service publishes every transaction to Kafka (transactions-topic).
+
+fraud-detection-service consumes events in real-time → checks for suspicious activity.
+
+notification-service consumes same events → sends SMS/email.
+
+👉 Multiple consumers reading same event in parallel, decoupled.
+
+Scenario 2: E-Commerce Orders
+-----------------------------
+order-service publishes order_created event.
+
+inventory-service consumes → decreases stock.
+
+shipping-service consumes → schedules delivery.
+
+analytics-service consumes → updates reports.
+
+👉 One event → many consumers = event-driven architecture.
+
+Scenario 3: Log Aggregation / Monitoring
+-----------------------------------------
+All microservices publish logs/events into Kafka.
+
+ELK/monitoring system consumes them for central logging.
+
+
+Kafka Implementation
+--------------------
+->Download Kafka & Zookeeper and run manually or run in docker
+->Add org.springframework.kafka in all microservices that produces or consumes messages.
+->Add Producer and Consumer configurations in yml file
+spring:
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      group-id: order_group
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+->Implement a Producer
+@Service
+public class OrderProducer {
+
+    private final KafkaTemplate<String, String> kafkaTemplate;
+
+    @Autowired
+    public OrderProducer(KafkaTemplate<String, String> kafkaTemplate) {
+        this.kafkaTemplate = kafkaTemplate;
+    }
+
+    public void sendOrder(String order) {
+        kafkaTemplate.send("orders", order);
+        System.out.println("Order event sent: " + order);
+    }
+}
+
+
+@RestController
+@RequestMapping("/orders")
+public class OrderController {
+
+    @Autowired
+    private OrderProducer producer;
+
+    @PostMapping
+    public String placeOrder(@RequestBody String order) {
+        producer.sendOrder(order);
+        return "Order placed successfully!";
+    }
+}
+
+
+->Implement a Consumer
+@Service
+public class PaymentConsumer {
+
+    @KafkaListener(topics = "orders", groupId = "order_group")
+    public void consumeOrder(String order) {
+        System.out.println("Processing payment for order: " + order);
+        // logic to process payment
+    }
+}
+
+
+
+Interview Questions & Answers
+-----------------------------
+
+Q)Kafka vs RabbitMQ
+->Kafka = Best for event streaming, replay, high throughput, scalable pipelines.
+->RabbitMQ = Best for simple messaging, task queues, request/response.
+Ex:- 	Kafka is like a stand (Kafka topic) keeps newspapers (messages) for a certain number of days (retention period).
+	You can come anytime, pick today’s paper or even older ones (replay events)
+
+	RabbitMQ is like A postman (broker) delivers a letter (message) directly to you (consumer).
+	Once you receive it, the letter is removed from the system.
+	If you miss the delivery, the letter is gone (unless special handling like queues).
+
+Q)Real-time scenario: If Kafka goes down, what happens?
+->If one broker fails → leader election → another broker takes over.
+->If full cluster fails → consumers/producers can’t work until cluster is back.
+->Messages already committed stay safe (replication).
+
+Q)How do you secure Kafka in a bank?
+->Enable SSL/TLS for encryption in transit.
+->Use SASL/Kerberos/OAuth for authentication.
+->Use ACLs for authorization.
+->Store sensitive configs in Vault/Config Server, not in plain files.
+
+Q)What are real-world companies using Kafka?
+->LinkedIn (original creator, for activity streams).
+->Netflix (real-time recommendations, monitoring).
+->Banks/Fintechs (fraud detection, payment processing).
+->Uber (trip tracking, event processing).
+
+Q)How does Kafka ensure fault tolerance?
+->By replicating partitions across multiple brokers.
+
+Q)If we restart Kafka server, do we lose data?
+->No, Kafka doesn’t lose data on a server restart because messages are persisted on disk.Kafka keeps data based on time (e.g., 7 days) or size (e.g., 1GB per partition). If retention period expired → Kafka deletes old messages. kafka uses Replicas to keep data safe.
+
+Q)What are Replicas in Kafka?
+->A replica in Kafka is just a copy of a partition’s data stored on another broker.
+->Every partition of a topic can have multiple replicas.Out of these, one replica is the leader, others are followers.
+->if a broker fails, another replica can take over without data loss.
+->Producers always write to the leader replica.Followers pull data from the leader to stay in sync.
+
+Q)How Replicas are Created in Kafka
+->When you create a topic, you set a replication.factor.
+kafka-topics.sh --create --topic orders --partitions 3 --replication-factor 2 --bootstrap-server localhost:9092
+-> Here 3 partitions, Each partition will have 2 replicas (1 leader + 1 follower).

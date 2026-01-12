@@ -1,0 +1,160 @@
+Java
+----
+Singleton, Factory, Builder, Strategy, Observer, Proxy, Template, Chain of Responsibility, Adapter, and Decorator
+
+===============================================================================================================================================
+Singleton Design Pattern
+===============================================================================================================================================
+->The Singleton Design Pattern in Java ensures that a class has only one instance throughout the application and provides a global point of 
+access to that instance.
+->Useful when exactly one object is needed to coordinate actions (e.g., configuration manager, logging, cache, thread pool).
+->Spring beans are Singleton by default
+Structure
+-----------
+Private constructor → prevents creating objects using new.
+Static instance → holds the single instance.
+Public accessor → provides global access to the instance.
+
+Ex:-
+public class Singleton {
+    private static final Singleton instance = new Singleton();
+
+    // Private constructor
+    private Singleton() {}
+
+    public static Singleton getInstance() {
+        return instance;
+    }
+}
+✅ Thread-safe, simple
+❌ Instance created even if never used (waste of memory if heavy object)
+
+Ex2:- Lazy Intialization
+public class Singleton {
+    private static Singleton instance;
+
+    private Singleton() {}
+
+    public static Singleton getInstance() {
+        if (instance == null) {
+            instance = new Singleton();
+        }
+        return instance;
+    }
+}
+✅ Created only when needed
+❌ Not thread-safe in multithreaded environment
+
+Ex3:-
+public class SingletonDoubleCheck {
+    private static volatile SingletonDoubleCheck instance;
+
+    private SingletonDoubleCheck() { }
+
+    public static SingletonDoubleCheck getInstance() {
+        if (instance == null) {
+            synchronized (SingletonDoubleCheck.class) {
+                if (instance == null) {
+                    instance = new SingletonDoubleCheck();
+                }
+            }
+        }
+        return instance;
+    }
+}
+✅ High performance + thread-safe
+✅ Uses volatile to prevent issues with instruction reordering.
+
+Real Time Use case
+------------------
+->A @Service bean like PaymentService or UserService is created only once per container and reused.
+->A logger (LoggerFactory.getLogger(...)) is a Singleton.
+
+===============================================================================================================================================
+Factory Design Pattern
+===============================================================================================================================================
+->The Factory Pattern is a Creational Design Pattern that provides an interface for creating objects, but lets subclasses decide which class
+ to instantiate.
+->Instead of using the new operator directly, we delegate the object creation to a factory class (or method).
+
+When to Use
+-----------
+->You don’t expose the object creation process to the client.
+->When we want to return different implementations of an interface depending on input.
+
+Implementation
+---------------
+1)Create a Common Interface
+public interface Shape {
+    void draw();
+}
+2)Implement Concrete Classes
+public class Circle implements Shape {
+    public void draw() {
+        System.out.println("Drawing a Circle");
+    }
+}
+
+public class Rectangle implements Shape {
+    public void draw() {
+        System.out.println("Drawing a Rectangle");
+    }
+}
+3)Create a Factory Class
+public class ShapeFactory {
+    // Factory Method
+    public Shape getShape(String shapeType) {
+        if (shapeType == null) {
+            return null;
+        }
+        if (shapeType.equalsIgnoreCase("CIRCLE")) {
+            return new Circle();
+        } else if (shapeType.equalsIgnoreCase("RECTANGLE")) {
+            return new Rectangle();
+        } else if (shapeType.equalsIgnoreCase("SQUARE")) {
+            return new Square();
+        }
+        return null;
+    }
+}
+4)Client Code (uses Factory instead of new)
+public class FactoryPatternDemo {
+    public static void main(String[] args) {
+        ShapeFactory shapeFactory = new ShapeFactory();
+
+        Shape shape1 = shapeFactory.getShape("CIRCLE");
+        shape1.draw();
+
+        Shape shape2 = shapeFactory.getShape("RECTANGLE");
+        shape2.draw();
+
+        Shape shape3 = shapeFactory.getShape("SQUARE");
+        shape3.draw();
+    }
+}
+
+Advantages
+-----------
+->Encapsulation of object creation → Client doesn’t need to know which class to instantiate.
+->Loose coupling → Client depends on abstract interface, not concrete classes.
+->Scalability → New product types can be added easily by extending factory logic.
+->Improved maintainability → Changes in object creation affect only the factory, not the client.
+
+Disadvantages
+--------------
+->Class explosion → Too many concrete classes if not managed properly.
+->Factory modification → Every time you add a new product type, you might need to modify the factory 
+(unless using advanced patterns like Abstract Factory or Reflection).
+
+Real Time example:-
+------------------
+->ApplicationContext context =  new AnnotationConfigApplicationContext(AppConfig.class);
+->MyService service = context.getBean(MyService.class);
+
+
+
+
+
+
+
+

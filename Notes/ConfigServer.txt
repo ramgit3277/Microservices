@@ -1,0 +1,154 @@
+=============================================================================================================================================
+ConfigServer
+=============================================================================================================================================
+
+Problems before Config Server?
+-----------------------------
+->Each microservice keeps its own application.properties / application.yml.
+->When you have 10–20 services, You must duplicate configs (DB URL, Kafka properties, redis cofingurations, logging, WebServices/API).
+->Changing one value (e.g., DB password) means updating & redeploying every service.
+->Hard to keep configs consistent across environments (dev, QA, prod).
+->You can’t see or manage all configurations from one place.
+
+What is Config Server?
+----------------------
+->A Spring Cloud Config Server is a centralized configuration management system for microservices.
+->It helps you manage all your application configuration files (like application.properties or application.yml) in one single place, instead of 
+keeping them separately in every service.
+->Configs are usually stored in a Git repo, so you get version control, history, rollback.
+
+✅ Advantages
+--------------
+->Centralized and consistent configuration.
+->Easy updates → change in Git → services pick it up (no redeploy needed if using refresh).
+->Supports environment-specific configs (dev, qa, prod).
+->Secure storage of secrets (when integrated with Vault/KMS).
+
+❌ Disadvantages
+----------------
+->One more component to manage.
+->If Config Server is down, services may fail to start (need failover setup).
+->For sensitive configs (like passwords), need extra security integration.
+
+When to use?
+-------------
+->When you have multiple microservices with shared or environment-specific configs.
+->When config changes are frequent and should not require redeploy.
+->When you want centralized & version-controlled configs.
+
+How it works
+-------------
+->Config Server runs as a Spring Boot app, connected to Git (or filesystem, Vault).
+->Clients (microservices) include spring-cloud-starter-config dependency.
+->On startup, each client contacts Config Server → fetches its config based on: 	
+	{application-name}-{profile}.yml     	Example: order-service-dev.yml.
+->Clients can also refresh configs at runtime (via /actuator/refresh).
+
+How to Implement Config Server
+------------------------------
+->Create Config Server (separate microservice) and add below dependency
+<dependency>
+  <groupId>org.springframework.cloud</groupId>
+  <artifactId>spring-cloud-config-server</artifactId>
+</dependency>
+-> Add @EnableConfigServer main class
+-> Cofigure yml file like below
+server:
+  port: 8888
+spring:
+  cloud:
+    config:
+      server:
+        git:
+          uri: https://github.com/myorg/config-repo
+->Store configs in Git Repo
+	order-service-dev.yml
+	payment-service-dev.yml
+	application.yml (shared configs).
+->In Each Microservice (Clients) add below Dependency
+<dependency>
+  <groupId>org.springframework.cloud</groupId>
+  <artifactId>spring-cloud-starter-config</artifactId>
+</dependency>
+->In application.yml (no bootstrap.yml required in latest versions):
+spring:
+  application:
+    name: order-service   # Service name (used by Config Server)
+  profiles:
+    active: dev           # Which environment
+  config:
+    import: optional:configserver:http://localhost:8888
+
+What is bootstrap.yml?
+----------------------
+->It is a special configuration file, loads before before application.yml to load its configurations from config server.
+-> It was using before spring 2.4v
+
+How to change config server details
+-----------------------------------
+->We can change it in multiple ways
+  1)Directly Edit application.yml
+  2)Pass as command line args		java -jar order-service.jar --spring.config.import=configserver:http://prod-config-server:8888
+  3)Use environment variables (recommended in Docker/Kubernetes)
+	SPRING_CONFIG_IMPORT=configserver:http://prod-config-server:8888
+	SPRING_PROFILES_ACTIVE=prod
+		
+
+
+Real-time Scenario
+------------------
+->Imagine a banking system with these services : account-service, loan-service, payment-service
+->All of them need Database URLs, Kafka broker details, API keys for external services
+->Without Config Server, In Each service keeps its own application.yml. If DB password changes, you must update & redeploy all 3 services.
+->With Config Server,
+*)Configs are stored once in Git repo.
+*)Example: application-prod.yml has DB password.
+*)Config Server provides it to all microservices.
+*)If DB password changes → just update Git → all services fetch new value.
+*)No need to touch each microservice.
+
+How it works with multiple environments
+---------------------------------------
+->In your Git repo, you create different config files based on	{application-name}-{profile}.yml
+->Example repo structure,
+
+application.yml              # common for all
+
+application-dev.yml          # common for all in dev
+application-qa.yml           # common for all in qa
+application-prod.yml         # common for all in prod
+
+order-service-dev.yml        # only for order-service in dev
+order-service-qa.yml         # only for order-service in qa
+order-service-prod.yml       # only for order-service in prod
+
+->Each service has a profile in bootstrap.yml (or env variable):
+spring:
+  application:
+    name: order-service
+  cloud:
+    config:
+      uri: http://localhost:8888
+      profile: dev   # <--- environment
+->If profile = dev → it loads:
+
+	application.yml
+	application-dev.yml
+	order-service-dev.yml
+
+->If profile = prod → it loads:
+
+	application.yml
+	application-prod.yml
+	order-service-prod.yml
+
+->Spring merges shared configs + environment-specific configs + service-specific configs.
+
+
+Note:-
+------
+=>spring.cloud.config.profile tells the Config Server which environment’s configuration file to fetch,
+=>spring.profiles.active tells the Spring Boot app which environment mode to run in.	(required)
+
+
+
